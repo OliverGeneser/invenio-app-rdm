@@ -7,7 +7,7 @@ import {
   describeSuggestion,
   dedupeKey,
   getSuggester,
-  getValueAt,
+  isSuggestionSatisfied,
 } from "../../suggestions/registry";
 import { i18next } from "@translations/invenio_app_rdm/i18next";
 
@@ -52,13 +52,10 @@ const FieldSuggestionComponent = ({ suggestion, formik = null }) => {
     }
   }
 
-  const current = getValueAt(formik.values, entry.fieldPath);
-  const isExactMatch = entry.match
-    ? entry.match(suggestion.value, formik.values)
-    : typeof current === "string" &&
-      typeof suggestion.value === "string" &&
-      current.trim() === suggestion.value.trim();
-  if (suggestion.status === "pending" && isExactMatch) {
+  if (
+    suggestion.status === "pending" &&
+    isSuggestionSatisfied(entry, suggestion.value, formik.values)
+  ) {
     return null;
   }
 

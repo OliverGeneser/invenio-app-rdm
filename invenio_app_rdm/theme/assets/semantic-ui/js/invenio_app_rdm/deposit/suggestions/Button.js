@@ -4,8 +4,19 @@ import { connect } from "react-redux";
 import { connect as connectFormik } from "formik";
 import { Button, Message } from "semantic-ui-react";
 import { useSuggestions } from "./Context";
-import { getSuggester, getValueAt } from "../../suggestions/registry";
+import { getSuggester, isSuggestionSatisfied } from "../../suggestions/registry";
+import { resolveAnchor } from "./dom";
 import { i18next } from "@translations/invenio_app_rdm/i18next";
+
+const countShownSuggestions = (suggestions, formValues) =>
+  (suggestions ?? []).filter((s) => {
+    const entry = getSuggester(s?.field);
+    return (
+      Boolean(entry) &&
+      Boolean(resolveAnchor(entry)) &&
+      !isSuggestionSatisfied(entry, s.value, formValues)
+    );
+  }).length;
 
 const getDraftId = (record) => {
   const id = record?.id;
@@ -46,7 +57,7 @@ export const SuggestionsButtonComponent = ({
     isLoading,
     status,
     error,
-    workflowId,
+    runId,
     suggestions: extracted,
     trigger,
     dismissError,
@@ -55,21 +66,10 @@ export const SuggestionsButtonComponent = ({
   const draftId = getDraftId(draftRecord);
   const showError = error && isCurrentFile;
 
-  if (status === "success" && extractedCountRef.current?.workflowId !== workflowId) {
-    const isExactMatch = (s) => {
-      const entry = getSuggester(s?.field);
-      if (!entry) return false;
-      if (entry.match) return entry.match(s.value, formik?.values);
-      const current = getValueAt(formik?.values, entry.fieldPath);
-      return (
-        typeof current === "string" &&
-        typeof s.value === "string" &&
-        current.trim() === s.value.trim()
-      );
-    };
+  if (status === "success" && extractedCountRef.current?.runId !== runId) {
     extractedCountRef.current = {
-      workflowId,
-      count: (extracted ?? []).filter((s) => !isExactMatch(s)).length,
+      runId,
+      count: countShownSuggestions(extracted, formik?.values),
     };
   }
   const extractedCount = extractedCountRef.current?.count ?? 0;

@@ -52,8 +52,10 @@ import { DepositAccordionField, isCustomSectionActive } from "./DepositAccordion
 import {
   SuggestionsProvider,
   SuggestionsOutlet,
+  SuggestionsAnchor,
   SuggestionsButton,
-  hasSuggestionBackend,
+  areSuggestionsEnabled,
+  getSuggestionBackend,
 } from "./suggestions";
 
 const DEFAULT_RECORD_DELETION = {};
@@ -155,14 +157,12 @@ export class RDMDepositForm extends Component {
       hideCommunitySelection: this.hide_community_selection,
     };
 
-    const suggestionsEnabled = hasSuggestionBackend();
+    const suggestionsEnabled = areSuggestionsEnabled(this.config);
 
     const fileActions =
       !record.is_published && suggestionsEnabled
         ? (file) => {
-            const filename = file?.name?.toLowerCase() ?? "";
-            if (file?.mimetype !== "application/pdf" && !filename.endsWith(".pdf"))
-              return null;
+            if (!getSuggestionBackend().acceptsFile(file)) return null;
 
             return (
               <Overridable
@@ -196,7 +196,7 @@ export class RDMDepositForm extends Component {
             errors={record.errors}
             recordSerializer={null}
           >
-            <SuggestionsOutlet />
+            {suggestionsEnabled && <SuggestionsOutlet />}
             <Overridable
               id="InvenioAppRdm.Deposit.FormFeedback.container"
               labels={this.config.custom_fields.error_labels}
@@ -333,6 +333,13 @@ export class RDMDepositForm extends Component {
                           ))}
                         </Fragment>
                       </Overridable>
+                      {suggestionsEnabled &&
+                        this.config.pids.map((pid) => (
+                          <SuggestionsAnchor
+                            key={pid.scheme}
+                            fieldPath={`pids.${pid.scheme}`}
+                          />
+                        ))}
                       <Overridable
                         id="InvenioAppRdm.Deposit.ResourceTypeField.container"
                         vocabularies={this.vocabularies}

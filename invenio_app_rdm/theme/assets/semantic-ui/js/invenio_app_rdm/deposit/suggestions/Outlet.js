@@ -28,8 +28,10 @@ SuggestionBoundary.propTypes = {
   children: PropTypes.node,
 };
 
+const NO_SUGGESTIONS = [];
+
 export const SuggestionsOutlet = () => {
-  const { suggestions } = useSuggestions();
+  const suggestions = useSuggestions()?.suggestions ?? NO_SUGGESTIONS;
   const [, setTick] = useState(0);
   const containersRef = useRef(new Map());
 

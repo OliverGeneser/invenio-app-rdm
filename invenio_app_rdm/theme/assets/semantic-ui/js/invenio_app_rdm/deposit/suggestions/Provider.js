@@ -7,6 +7,7 @@ import {
   getSuggester,
   getValueAt,
   resolveEndpoint,
+  serializeValue,
 } from "../../suggestions/registry";
 import { setRichEditorContent } from "./dom";
 
@@ -34,9 +35,11 @@ export const SuggestionsProvider = ({ children = null }) => {
     suggestions: [],
     activeFileKey: null,
     recordId: null,
+    runId: 0,
   });
   const eventSourceRef = useRef(null);
   const streamTimeoutIdRef = useRef(null);
+  const runCounterRef = useRef(0);
 
   useEffect(() => {
     return () => {
@@ -88,6 +91,26 @@ export const SuggestionsProvider = ({ children = null }) => {
     }));
   };
 
+  const receiveSuggestions = (workflowId, suggestions) => {
+    if (!Array.isArray(suggestions)) {
+      throw new Error(i18next.t("Malformed extracted metadata result."));
+    }
+
+    runCounterRef.current += 1;
+    const runId = runCounterRef.current;
+    setState((prev) => ({
+      ...prev,
+      status: STATUS.SUCCESS,
+      workflowId,
+      runId,
+      suggestions: suggestions.map((s, index) => ({
+        ...s,
+        id: `${s.field}:${index}`,
+        status: SUGGESTION_PENDING,
+      })),
+    }));
+  };
+
   const trigger = (record, fileKey = null) => {
     if (!record) return;
     const draftId = getDraftId(record);
@@ -130,7 +153,27 @@ export const SuggestionsProvider = ({ children = null }) => {
         }
         return res.json();
       })
-      .then(({ workflowId, streamUrl, workflowUrl }) => {
+      .then((response) => {
+        const {
+          workflowId = null,
+          streamUrl,
+          workflowUrl,
+          suggestions: immediateSuggestions,
+        } = response ?? {};
+
+        if (immediateSuggestions !== undefined) {
+          receiveSuggestions(workflowId, immediateSuggestions);
+          return;
+        }
+
+        if (!streamUrl || !workflowUrl) {
+          throw new Error(
+            i18next.t(
+              "Malformed response from the suggestion service: expected suggestions or a stream to follow."
+            )
+          );
+        }
+
         setState((prev) => ({
           ...prev,
           status: STATUS.STREAMING,
@@ -147,7 +190,7 @@ export const SuggestionsProvider = ({ children = null }) => {
             status: STATUS.ERROR,
             error: i18next.t("Metadata extraction timed out."),
           }));
-        }, 180 * 1000);
+        }, backend.timeout);
 
         source.onmessage = (event) => {
           if (event.data === "ERROR") {
@@ -174,20 +217,7 @@ export const SuggestionsProvider = ({ children = null }) => {
               return res.json();
             })
             .then((workflow) => {
-              const suggestions = workflow?.result?.suggestions ?? [];
-              if (!Array.isArray(suggestions)) {
-                throw new Error("Malformed extracted metadata result.");
-              }
-
-              setState((prev) => ({
-                ...prev,
-                status: STATUS.SUCCESS,
-                suggestions: suggestions.map((s, index) => ({
-                  ...s,
-                  id: `${s.field}:${index}`,
-                  status: SUGGESTION_PENDING,
-                })),
-              }));
+              receiveSuggestions(workflowId, workflow?.result?.suggestions ?? []);
             })
             .catch(() => {
               setState((prev) => ({
@@ -227,17 +257,12 @@ export const SuggestionsProvider = ({ children = null }) => {
   };
 
   const applyValue = (formik, entry, rawValue) => {
-    const value = Array.isArray(rawValue)
-      ? entry.serializeItem
-        ? rawValue.map(entry.serializeItem)
-        : rawValue
-      : entry.serialize
-      ? entry.serialize(rawValue)
-      : rawValue;
     const current = getValueAt(formik.values, entry.fieldPath);
-    const next = entry.apply(current, value);
+    const next = entry.apply(current, serializeValue(entry, rawValue));
     formik.setFieldValue(entry.fieldPath, next);
-    setRichEditorContent(entry.fieldPath, next);
+    if (typeof next === "string") {
+      setRichEditorContent(entry.fieldPath, next);
+    }
   };
 
   const apply = (formik, id, valueIndex = null) => {
@@ -305,6 +330,7 @@ export const SuggestionsProvider = ({ children = null }) => {
     error,
     activeFileKey,
     workflowId: state.workflowId,
+    runId: state.runId,
     suggestions: state.suggestions,
     isLoading: status === STATUS.TRIGGERING || status === STATUS.STREAMING,
     trigger,

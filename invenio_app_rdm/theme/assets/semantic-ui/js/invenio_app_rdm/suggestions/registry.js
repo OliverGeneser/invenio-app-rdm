@@ -82,24 +82,69 @@ export const warnUnregisteredField = (field) => {
   );
 };
 
+export const serializeValue = (entry, rawValue) => {
+  if (Array.isArray(rawValue)) {
+    return entry.serializeItem ? rawValue.map(entry.serializeItem) : rawValue;
+  }
+  return entry.serialize ? entry.serialize(rawValue) : rawValue;
+};
+
+const isEmptyValue = (value) =>
+  value == null ||
+  (typeof value === "string" && value.trim() === "") ||
+  (Array.isArray(value) && value.length === 0);
+
+const isSameValue = (a, b) => {
+  if (typeof a === "string" && typeof b === "string") return a.trim() === b.trim();
+  return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+};
+
+export const isSuggestionSatisfied = (entry, value, formValues) => {
+  if (isEmptyValue(value)) return true;
+  if (entry.match) return Boolean(entry.match(value, formValues));
+
+  const current = getValueAt(formValues, entry.fieldPath);
+  return isSameValue(entry.apply(current, serializeValue(entry, value)), current);
+};
+
 const isEndpoint = (endpoint) =>
   typeof endpoint === "string" || typeof endpoint === "function";
 
+export const DEFAULT_SUGGESTION_TIMEOUT = 180 * 1000;
+
+export const isPdfFile = (file) =>
+  file?.mimetype === "application/pdf" ||
+  (file?.name?.toLowerCase() ?? "").endsWith(".pdf");
+
 let suggestionBackend = null;
 
-export const registerSuggestionBackend = ({ trigger, feedback }) => {
+export const registerSuggestionBackend = ({
+  trigger,
+  feedback,
+  acceptsFile = () => true,
+  timeout = DEFAULT_SUGGESTION_TIMEOUT,
+}) => {
   if (!isEndpoint(trigger)) {
     throw new Error("registerSuggestionBackend: trigger endpoint is required");
   }
   if (feedback !== undefined && !isEndpoint(feedback)) {
     throw new Error("registerSuggestionBackend: feedback must be a URL or a function");
   }
-  suggestionBackend = { trigger, feedback };
+  if (typeof acceptsFile !== "function") {
+    throw new Error("registerSuggestionBackend: acceptsFile must be a function");
+  }
+  if (!Number.isFinite(timeout) || timeout <= 0) {
+    throw new Error("registerSuggestionBackend: timeout must be a positive number");
+  }
+  suggestionBackend = { trigger, feedback, acceptsFile, timeout };
 };
 
 export const getSuggestionBackend = () => suggestionBackend;
 
 export const hasSuggestionBackend = () => suggestionBackend !== null;
+
+export const areSuggestionsEnabled = (formConfig) =>
+  hasSuggestionBackend() && formConfig?.suggestions_enabled === true;
 
 export const resolveEndpoint = (endpoint, draftId, fileKey = null) =>
   typeof endpoint === "function" ? endpoint(draftId, fileKey) : endpoint;
